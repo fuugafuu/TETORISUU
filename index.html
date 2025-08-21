@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d1117">
+  <title>テトリス - スマホ版</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="スマホで遊べるテトリス。タッチ操作・スワイプ対応、オフラインでもOK（PWA）。">
+  <style>
+    :root{
+      --bg:#0d1117;
+      --panel:#161b22;
+      --text:#e6edf3;
+      --accent:#35c2ff;
+      --danger:#ff5e7a;
+      --ok:#2ecc71;
+      --muted:#9ba3af;
+      --grid:#1f2630;
+    }
+    *{box-sizing:border-box; -webkit-tap-highlight-color: transparent;}
+    html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font-family: system-ui, -apple-system, Segoe UI, Roboto, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;}
+    #app{min-height:100%;display:flex;flex-direction:column;gap:8px;padding: env(safe-area-inset-top) 10px calc(70px + env(safe-area-inset-bottom)) 10px;}
+    header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .badge{background:var(--panel);border:1px solid #222a35;border-radius:10px;padding:8px 10px;display:flex;gap:8px;align-items:center;min-height:44px}
+    .badge strong{font-size:14px;color:var(--muted);font-weight:600}
+    .badge span{font-variant-tabular-nums:tabular-nums;font-weight:700;font-size:18px}
+    .hud{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+    .cols{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:stretch}
+    canvas{display:block;background:var(--panel);border-radius:10px;border:1px solid #222a35}
+    #sideL,#sideR{display:flex;flex-direction:column;gap:8px;min-width:110px}
+    .panel{background:var(--panel);border-radius:10px;border:1px solid #222a35;padding:8px}
+    .panel h3{margin:0 0 6px 0;font-size:13px;color:var(--muted);font-weight:600;letter-spacing:.02em}
+    #msg{position:fixed;top:12px;left:50%;transform:translateX(-50%);padding:8px 12px;border-radius:999px;background:#000a;color:#fff;backdrop-filter: blur(6px);font-weight:600;z-index:200;opacity:0;transition:opacity .25s}
+    #controls{position:fixed;z-index:150;left:0;right:0;bottom:0;padding:8px 10px env(safe-area-inset-bottom) 10px;background:linear-gradient(180deg, transparent, #0008)}
+    .ctl-row{display:flex;gap:10px;align-items:stretch}
+    .ctl{flex:1;min-height:54px;border-radius:14px;border:1px solid #222a35;background:var(--panel);color:var(--text);font-weight:800;font-size:16px}
+    .ctl:active{transform:translateY(1px)}
+    .ctl--big{min-height:64px;font-size:18px}
+    .ctl--accent{border-color:#1b8fb8;box-shadow:0 0 0 2px #1b8fb822 inset}
+    .ctl--danger{border-color:#b81b3b;box-shadow:0 0 0 2px #b81b3b22 inset}
+    .row-gap{height:8px}
+    #pauseOverlay{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;z-index:180}
+    .sheet{background:var(--panel);border:1px solid #222a35;border-radius:16px;padding:16px;max-width:520px;width:90%;text-align:center}
+    .sheet h2{margin:0 0 8px 0}
+    .sheet p{margin:4px 0;color:var(--muted)}
+    .sheet .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+    .link{color:var(--accent);text-decoration:none}
+    .footer{font-size:12px;color:var(--muted);text-align:center;margin-top:6px}
+    @media (min-width: 780px){
+      #app{padding-bottom:20px}
+      #controls{display:none}
+      .cols{grid-template-columns:1fr 380px 1fr}
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <header class="hud">
+    <div class="badge"><strong>スコア</strong><span id="score">0</span></div>
+    <div class="badge"><strong>レベル</strong><span id="level">1</span></div>
+    <div class="badge"><strong>ライン</strong><span id="lines">0</span></div>
+  </header>
+
+  <div class="cols">
+    <div id="sideL">
+      <div class="panel">
+        <h3>HOLD</h3>
+        <canvas id="hold" width="110" height="110"></canvas>
+      </div>
+      <div class="panel">
+        <h3>操作</h3>
+        <p style="margin:0;font-size:13px;line-height:1.4">
+          左右で移動、⬇️でソフトドロップ、⬆️/タップで右回転、長押しで連続移動、
+          ⬇️長押しで高速落下、スペース/⬆️長押し/⬇️強タップでハードドロップ。
+        </p>
+      </div>
+    </div>
+
+    <main>
+      <canvas id="board" width="360" height="720" aria-label="テトリス盤面"></canvas>
+    </main>
+
+    <div id="sideR">
+      <div class="panel">
+        <h3>NEXT</h3>
+        <canvas id="next" width="110" height="220"></canvas>
+      </div>
+      <div class="panel">
+        <h3>設定</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button id="btnPause" class="ctl">⏸ 一時停止</button>
+          <button id="btnSound" class="ctl">🔊 サウンド</button>
+          <button id="btnReset" class="ctl ctl--danger">♻ リセット</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    PWA対応：ホーム画面に追加でオフラインでも遊べます（https/localhost配信時）。
+  </div>
+</div>
+
+<div id="msg"></div>
+
+<div id="pauseOverlay">
+  <div class="sheet">
+    <h2 id="sheetTitle">一時停止</h2>
+    <p>スコア <span id="sheetScore">0</span>／レベル <span id="sheetLevel">1</span>／ライン <span id="sheetLines">0</span></p>
+    <div class="grid">
+      <button class="ctl ctl--big" id="resume">▶ 再開</button>
+      <button class="ctl ctl--big ctl--danger" id="restart">⟲ 最初から</button>
+      <button class="ctl" id="mute">🔇 ミュート</button>
+      <button class="ctl" id="installPWA" style="display:none">⬇ アプリに追加</button>
+    </div>
+    <p style="margin-top:10px">操作: 矢印/スペース、スマホは画面下ボタンとスワイプ対応。</p>
+  </div>
+</div>
+
+<!-- Mobile controls -->
+<div id="controls" aria-hidden="false">
+  <div class="ctl-row">
+    <button class="ctl" data-action="left">◀</button>
+    <button class="ctl ctl--accent" data-action="rotR">⤵︎</button>
+    <button class="ctl" data-action="right">▶</button>
+  </div>
+  <div class="row-gap"></div>
+  <div class="ctl-row">
+    <button class="ctl" data-action="rotL">⤴︎</button>
+    <button class="ctl ctl--big" data-action="soft">⬇︎</button>
+    <button class="ctl ctl--big ctl--danger" data-action="hard">⬇︎⬇︎</button>
+  </div>
+</div>
+
+<script type="module" src="tetris.js"></script>
+<script>
+  // PWA setup
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(()=>{});
+    });
+  }
+</script>
+</body>
+</html>
